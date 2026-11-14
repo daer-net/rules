@@ -1,0 +1,208 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # This repository is data and a pipeline. It has no Rust crate, so CI builds no
+  # crate: the compiler is `crates/daer-drb` in the `daer` workspace, and the only
+  # thing worth checking here is that the pipeline still produces artifacts that
+  # workspace can read.
+  pipeline:
+    name: pipeline produces upstream-readable artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout drb-sets
+        uses: actions/checkout@v4
+
+      # Structural, not stylistic: this repository owns data and distribution. A crate
+      # here would be a second DRB implementation, and its artifacts could drift from
+      # what daer reads. The check runs before the build so the reason is one line.
+      - name: This repository holds no DRB encoder
+        run: |
+          if [ -e Cargo.toml ] || [ -d src ]; then
+            echo "error: found a Rust crate in a data-only repository."
+            echo "       the DRB compiler is ../daer/crates/daer-drb and must stay the only one."
+            exit 1
+          fi
+          # Parsing the format here would duplicate format knowledge: the magic bytes,
+          # the header layout, or the payload checksum offset. Only `daer-drb` knows
+          # those, and `inspect` is how the pipeline learns them.
+          if grep -rIn -e 'DAER_DRB$' -e 'DAER_MAGIC' -e 'DRB_HEADER' -e 'created_at' scripts/ tools/ install.sh; then
+            echo "error: pipeline appears to parse DRB framing; ask 'daer-drb inspect' instead."
+            exit 1
+          fi
+          echo "ok: no crate, no encoder; the pipeline calls ../daer only."
+
+      - name: Checkout daer (sole compiler source)
+        uses: actions/checkout@v4
+        with:
+          # Assume daer is published beside this repository. Moving both to another
+          # organization needs no workflow edit; the owner follows the repository.
+          repository: ${{ github.repository_owner }}/daer
+          path: daer
+
+      - name: Validate the rule-source plan
+        run: python3 tools/rule_plan.py
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the upstream compiler
+        run: cargo build --release --locked --manifest-path daer/Cargo.toml --bin daer-drb
+
+      - name: Run the pipeline
+        env:
+          DAER_DIR: ${{ github.workspace }}/daer
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+          DAER_REF: main
+        run: ./scripts/build.sh
+
+      - name: Every artifact decodes with the current daer
+        env:
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+        run: |
+          for artifact in dist/*.drb; do
+            "${DAER_DRB}" inspect "$artifact" >/dev/null
+          done
+
+      # The intermediate rule sets are the audit trail: a published byte must be traceable to
+      # rules a human can read (ADR-0031). Decompile every artifact and recompile it, requiring
+      # exact byte-for-byte binary identity.
+      - name: Every artifact round-trips through reviewable rules with exact byte equality
+        env:
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d)"
+          for artifact in dist/*.drb; do
+            name="$(basename "${artifact}" .drb)"
+            "${DAER_DRB}" decompile "${artifact}" -o "${scratch}/${name}.rules" 2>/dev/null
+            "${DAER_DRB}" compile "${scratch}/${name}.rules" -o "${scratch}/${name}.drb" >/dev/null
+
+            if ! cmp -s "${artifact}" "${scratch}/${name}.drb"; then
+              echo "error: ${artifact} does not round-trip to identical bytes"
+              exit 1
+            fi
+          done
+          echo "ok: $(ls dist/*.drb | wc -l) artifacts round-trip with exact bit-for-bit identity."
+
+      # The pipeline keeps the rules it compiled. If one is missing, the artifact was produced
+      # by a path that skipped the reviewable step.
+      - name: Intermediate rules exist for every artifact
+        run: |
+          for artifact in dist/*.drb; do
+            name="$(basename "${artifact}" .drb)"
+            test -s "dist/rules/${name}.rules" || {
+              echo "error: no intermediate rules for ${artifact}"
+              exit 1
+            }
+          done
+
+      - name: Manifest matches the artifacts on disk
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+
+          dist = pathlib.Path("dist")
+          manifest = json.loads((dist / "manifest.json").read_text())
+          listed = {entry["file"] for entry in manifest["artifacts"]}
+          present = {path.name for path in dist.glob("*.drb")}
+
+          if listed != present:
+              print(f"manifest/files disagree: only-listed={sorted(listed - present)} "
+                    f"only-present={sorted(present - listed)}")
+              sys.exit(1)
+          if manifest["artifact_count"] != len(present):
+              print(f"artifact_count={manifest['artifact_count']} but {len(present)} files")
+              sys.exit(1)
+          PY
+
+      # The default config exercises only upstream mode. Prove that a tracked overlay and
+      # a fully authored file both compile into artifacts that the current reader accepts.
+      - name: Overlay and authored modes compile from tracked rules
+        env:
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+        run: |
+          set -euo pipefail
+          sandbox="$(mktemp -d)"
+          trap 'rm -rf "${sandbox}"' EXIT
+          cp -r config scripts tools rules "${sandbox}/"
+          printf 'google\n' > "${sandbox}/config/geosite-tags.txt"
+          printf 'private\n' > "${sandbox}/config/geoip-tags.txt"
+          cat > "${sandbox}/config/rules.toml" <<'EOF'
+          [defaults]
+          mode = "upstream"
+
+          [rules.geosite.google]
+          mode = "overlay"
+          overlay = "rules/geosite-google.extra.rules"
+
+          [rules.geoip.private]
+          mode = "authored"
+          file = "rules/geoip-private.rules"
+          EOF
+          cat > "${sandbox}/rules/geosite-google.extra.rules" <<'EOF'
+          =overlay-test.example
+          EOF
+          cat > "${sandbox}/rules/geoip-private.rules" <<'EOF'
+          ---
+          name: geoip-private
+          ---
+
+          203.0.113.0/24
+          EOF
+          GEOSITE_DAT="$PWD/.cache/geosite.dat" GEOIP_DAT="$PWD/.cache/geoip.dat" \
+            "${sandbox}/scripts/build.sh"
+          "${DAER_DRB}" test "${sandbox}/dist/geosite-google.drb" overlay-test.example
+          "${DAER_DRB}" test "${sandbox}/dist/geoip-private.drb" 203.0.113.1
+
+      - name: Ad-hoc rule source generation
+        env:
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+        run: |
+          set -euo pipefail
+          python3 tools/make_rules.py \
+            --geosite .cache/geosite.dat --select geosite:cn \
+            -o /tmp/adhoc-geosite-cn.rules
+          "${DAER_DRB}" compile /tmp/adhoc-geosite-cn.rules -o /tmp/adhoc-geosite-cn.drb
+          "${DAER_DRB}" test /tmp/adhoc-geosite-cn.drb www.baidu.com
+
+      - name: Lint the pipeline
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck install.sh scripts/build.sh
+          python3 -m py_compile \
+            tools/dat_to_rules.py \
+            tools/make_rules.py \
+            tools/manifest.py \
+            tools/merge_rules.py \
+            tools/rule_plan.py \
+            tools/should_publish.py
+
+      # A tag list naming something upstream retired would otherwise publish a release
+      # with a silently missing file. Prove the pipeline refuses instead of warning.
+      - name: Pipeline refuses a tag that does not exist upstream
+        env:
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+        run: |
+          sandbox="$(mktemp -d)"
+          cp -r config scripts tools rules "${sandbox}/"
+          mkdir -p "${sandbox}/dist"
+          printf 'this-tag-does-not-exist\n' >> "${sandbox}/config/geoip-tags.txt"
+
+          set +e
+          GEOSITE_DAT="$PWD/.cache/geosite.dat" GEOIP_DAT="$PWD/.cache/geoip.dat" \
+            "${sandbox}/scripts/build.sh" >"${sandbox}/out.log" 2>&1
+          status=$?
+          set -e
+
+          if [ "${status}" -eq 0 ]; then
+            echo "error: the pipeline published a tag that is absent upstream."
+            tail -20 "${sandbox}/out.log"
+            exit 1
+          fi
+          grep -q "not found in" "${sandbox}/out.log"
+          echo "ok: pipeline refused the unknown tag (exit ${status})."

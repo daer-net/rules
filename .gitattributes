@@ -1,0 +1,19 @@
+# The pipeline runs on Linux and hashes rule text, so check text out with LF on
+# every platform. This also keeps GitHub-generated archives reproducible.
+* text=auto eol=lf
+
+# Explicit for the file types that are parsed or hashed by the pipeline.
+*.sh    text eol=lf
+*.py    text eol=lf
+*.rules text eol=lf
+*.toml  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+
+# Binary inputs and artifacts are normally gitignored. If one is ever added with
+# `git add -f`, do not let Git normalize or diff it as text.
+*.drb binary
+*.dat binary
+*.gz  binary

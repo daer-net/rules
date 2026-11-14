@@ -1,0 +1,29 @@
+# geosite tags published as geosite-<tag>.drb
+#
+# Source: Loyalsoldier/v2ray-rules-dat geosite.dat (see scripts/build.sh).
+# One tag per line; blank lines and `#` comments are ignored.
+#
+# Every tag listed here must exist in the upstream file. A tag that does not exist
+# fails the build instead of vanishing from the release.
+#
+# Keep the set coarse-grained: ADR-0019 argues that a provider per outbound action
+# keeps lookup sets cache-resident, and that thousands of tiny providers defeat it.
+# Add a tag only when an operator needs a distinct routing decision, not because the
+# upstream file happens to contain it.
+#
+# Per-tag source mode (upstream/overlay/authored) is in config/rules.toml.
+cn
+apple
+google
+openai
+anthropic
+github
+twitter
+telegram
+microsoft
+netflix
+spotify
+steam
+category-ads-all
+private
+geolocation-!cn
