@@ -1,0 +1,80 @@
+# Upstream source registry (Stage 1: Fetch).
+#
+# Every remote input used by config/sets/*.toml must be registered here.
+# tools/fetch.py downloads each entry into .cache/raw/<file> and records its
+# SHA-256 and byte size in .cache/raw/sources.json.
+
+[sources.v2fly]
+adapter = "v2fly"
+url = "https://github.com/v2fly/domain-list-community/archive/refs/heads/master.tar.gz"
+file = "v2fly-domain-list-community.tar.gz"
+
+[sources.dnsmasq-cn]
+adapter = "dnsmasq"
+url = "https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/master/accelerated-domains.china.conf"
+file = "dnsmasq-china-list.conf"
+
+[sources.cn-ip4]
+adapter = "cidr"
+url = "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt"
+file = "china-operator-ip4.txt"
+
+[sources.cn-ip6]
+adapter = "cidr"
+url = "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt"
+file = "china-operator-ip6.txt"
+
+[sources.hagezi-multi]
+adapter = "adblock"
+url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/multi.txt"
+file = "hagezi-multi.txt"
+
+[sources.anti-ad]
+adapter = "adblock"
+url = "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-adguard.txt"
+file = "anti-ad-adguard.txt"
+
+[sources.telegram-ip]
+adapter = "cidr"
+url = "https://core.telegram.org/resources/cidr.txt"
+file = "telegram-cidr.txt"
+
+[sources.cloudflare-ip4]
+adapter = "cidr"
+url = "https://www.cloudflare.com/ips-v4"
+file = "cloudflare-ip4.txt"
+
+[sources.cloudflare-ip6]
+adapter = "cidr"
+url = "https://www.cloudflare.com/ips-v6"
+file = "cloudflare-ip6.txt"
+
+[sources.google-ip]
+adapter = "json_ip"
+schema = "google"
+url = "https://www.gstatic.com/ipranges/goog.json"
+file = "google-ip.json"
+
+[sources.fastly-ip]
+adapter = "json_ip"
+schema = "fastly"
+url = "https://api.fastly.com/public-ip-list"
+file = "fastly-ip.json"
+
+[sources.netflix-asn]
+adapter = "json_ip"
+schema = "ipverse"
+url = "https://raw.githubusercontent.com/ipverse/asn-ip/master/as/2906/aggregated.json"
+file = "netflix-as2906.json"
+
+[sources.twitter-asn]
+adapter = "json_ip"
+schema = "ipverse"
+url = "https://raw.githubusercontent.com/ipverse/asn-ip/master/as/13414/aggregated.json"
+file = "twitter-as13414.json"
+
+[sources.meta-asn]
+adapter = "json_ip"
+schema = "ipverse"
+url = "https://raw.githubusercontent.com/ipverse/asn-ip/master/as/32934/aggregated.json"
+file = "meta-as32934.json"

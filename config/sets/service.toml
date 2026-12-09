@@ -1,0 +1,171 @@
+# Tier 3: Enterprise & service-specific rule sets (ADR-0001).
+#
+# Add a set only when operators need a distinct routing decision (e.g. AI nodes,
+# streaming unlock, or dedicated direct/proxy overrides).
+
+# --- AI ---
+
+[sets.svc-ai-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "category-ai-!cn" },
+]
+must_match = ["api.openai.com", "claude.ai", "api.anthropic.com"]
+must_not_match = ["www.baidu.com", "api.deepseek.com"]
+
+[sets.svc-openai-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "openai" },
+]
+must_match = ["api.openai.com", "chatgpt.com"]
+must_not_match = ["www.baidu.com"]
+
+[sets.svc-anthropic-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "anthropic" },
+]
+must_match = ["api.anthropic.com", "claude.ai"]
+must_not_match = ["www.baidu.com"]
+
+[sets.svc-ai-cn-site]
+kind = "domain"
+sources = [
+    { file = "rules/service/ai-cn.rules" },
+]
+must_match = ["api.deepseek.com", "open.bigmodel.cn"]
+must_not_match = ["api.openai.com"]
+
+# --- Major Platforms (Domains) ---
+
+[sets.svc-google-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "google" },
+]
+must_match = ["www.google.com", "youtube.com"]
+must_not_match = ["www.baidu.com"]
+
+[sets.svc-apple-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "apple" },
+]
+must_match = ["www.apple.com", "icloud.com"]
+must_not_match = ["www.google.com"]
+
+[sets.svc-microsoft-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "microsoft" },
+]
+must_match = ["www.microsoft.com", "live.com"]
+must_not_match = ["www.google.com"]
+
+[sets.svc-github-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "github" },
+]
+must_match = ["github.com", "api.github.com"]
+must_not_match = ["www.baidu.com"]
+
+[sets.svc-telegram-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "telegram" },
+]
+must_match = ["t.me", "web.telegram.org"]
+must_not_match = ["www.baidu.com"]
+
+[sets.svc-twitter-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "twitter" },
+]
+must_match = ["x.com", "twitter.com"]
+must_not_match = ["www.baidu.com"]
+
+[sets.svc-netflix-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "netflix" },
+]
+must_match = ["www.netflix.com"]
+must_not_match = ["www.baidu.com"]
+
+[sets.svc-spotify-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "spotify" },
+]
+must_match = ["open.spotify.com"]
+must_not_match = ["www.baidu.com"]
+
+[sets.svc-steam-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "steam" },
+]
+must_match = ["store.steampowered.com"]
+must_not_match = ["www.baidu.com"]
+
+# --- Major Platforms (IPs, official feeds & BGP ASN) ---
+
+[sets.svc-telegram-ip]
+kind = "ip"
+sources = [
+    { source = "telegram-ip" },
+]
+must_match = ["149.154.167.50", "91.108.56.100"]
+must_not_match = ["8.8.8.8", "10.0.0.1"]
+
+[sets.svc-cloudflare-ip]
+kind = "ip"
+sources = [
+    { source = "cloudflare-ip4" },
+    { source = "cloudflare-ip6" },
+]
+must_match = ["104.16.0.1", "172.64.0.1"]
+must_not_match = ["8.8.8.8", "10.0.0.1"]
+
+[sets.svc-google-ip]
+kind = "ip"
+sources = [
+    { source = "google-ip" },
+]
+must_match = ["8.8.8.8", "142.250.1.1"]
+must_not_match = ["223.5.5.5", "10.0.0.1"]
+
+[sets.svc-fastly-ip]
+kind = "ip"
+sources = [
+    { source = "fastly-ip" },
+]
+must_match = ["151.101.1.1"]
+must_not_match = ["8.8.8.8", "10.0.0.1"]
+
+[sets.svc-netflix-ip]
+kind = "ip"
+sources = [
+    { source = "netflix-asn" },
+]
+must_match = ["23.246.0.1"]
+must_not_match = ["8.8.8.8", "10.0.0.1"]
+
+[sets.svc-twitter-ip]
+kind = "ip"
+sources = [
+    { source = "twitter-asn" },
+]
+must_match = ["104.244.42.1"]
+must_not_match = ["8.8.8.8", "10.0.0.1"]
+
+[sets.svc-meta-ip]
+kind = "ip"
+sources = [
+    { source = "meta-asn" },
+]
+must_match = ["31.13.24.1"]
+must_not_match = ["8.8.8.8", "10.0.0.1"]

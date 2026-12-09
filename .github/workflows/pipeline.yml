@@ -1,0 +1,175 @@
+name: Pipeline (CI & Daily Release)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '30 21 * * *' # Daily at 21:30 UTC (05:30 Asia/Shanghai)
+  workflow_dispatch:
+    inputs:
+      daer_ref:
+        description: 'daer ref (tag, branch or commit) to build daer-drb from'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drb-pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Build, Guard & Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      publish: ${{ steps.delta.outputs.publish }}
+      date: ${{ steps.date.outputs.date }}
+
+    steps:
+      - name: Checkout rules
+        uses: actions/checkout@v4
+
+      - name: Enforce no-encoder boundary
+        run: |
+          if [ -e Cargo.toml ] || [ -d src ]; then
+            echo "error: found a Rust crate in a data-only repository."
+            exit 1
+          fi
+          if grep -rIn -e 'DAER_DRB$' -e 'DAER_MAGIC' -e 'DRB_HEADER' -e 'created_at' scripts/ tools/ install.sh; then
+            echo "error: pipeline appears to parse DRB framing; ask 'daer-drb inspect' instead."
+            exit 1
+          fi
+          echo "ok: no crate, no encoder."
+
+      - name: Lint shell & Python and run unit tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck install.sh scripts/build.sh
+          python3 -m py_compile tools/*.py tools/adapters/*.py tests/*.py
+          python3 -m unittest discover -s tests -v
+          python3 tools/plan.py
+
+      - name: Checkout daer (sole compiler source)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/daer
+          ref: ${{ github.event.inputs.daer_ref || 'main' }}
+          path: daer
+
+      - name: Set current date
+        id: date
+        run: echo "date=$(date -u +'%Y.%m.%d')" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build upstream daer-drb
+        run: cargo build --release --locked --manifest-path daer/Cargo.toml --bin daer-drb
+
+      - name: Run 3-stage pipeline with canary & volume-drop guards
+        env:
+          DAER_DIR: ${{ github.workspace }}/daer
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+          DAER_REF: ${{ github.event.inputs.daer_ref || 'main' }}
+          PREVIOUS_MANIFEST_URL: "${{ github.server_url }}/${{ github.repository }}/releases/latest/download/manifest.json"
+        run: ./scripts/build.sh --refresh
+
+      - name: Verify exact byte-for-byte round-trip (decompile -> compile)
+        env:
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "${scratch}"' EXIT
+          for artifact in dist/*.drb; do
+            name="$(basename "${artifact}" .drb)"
+            "${DAER_DRB}" decompile "${artifact}" -o "${scratch}/${name}.rules" 2>/dev/null
+            "${DAER_DRB}" compile "${scratch}/${name}.rules" -o "${scratch}/${name}.drb" >/dev/null
+            if ! cmp -s "${artifact}" "${scratch}/${name}.drb"; then
+              echo "error: ${artifact} does not round-trip to identical bytes"
+              exit 1
+            fi
+          done
+          echo "ok: $(ls dist/*.drb | wc -l) artifacts round-trip bit-for-bit."
+
+      - name: Verify manifest and audit rules completeness
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+
+          dist = pathlib.Path("dist")
+          manifest = json.loads((dist / "manifest.json").read_text())
+          listed = {entry["file"] for entry in manifest["artifacts"]}
+          present = {path.name for path in dist.glob("*.drb")}
+          if listed != present:
+              sys.exit(f"manifest/files mismatch: listed={sorted(listed - present)} present={sorted(present - listed)}")
+          for drb in sorted(dist.glob("*.drb")):
+              rule_file = dist / "rules" / f"{drb.stem}.rules"
+              if not rule_file.is_file() or rule_file.stat().st_size == 0:
+                  sys.exit(f"missing audit rules: {rule_file}")
+          print(f"ok: {len(present)} artifacts match manifest and audit rules.")
+          PY
+
+      - name: Verify offline Stage 2 + Stage 3 reproducibility
+        env:
+          DAER_DRB: ${{ github.workspace }}/daer/target/release/daer-drb
+        run: ./scripts/build.sh --offline
+
+      - name: Check whether rule content changed
+        id: delta
+        if: github.event_name != 'pull_request'
+        run: |
+          publish="$(python3 tools/should_publish.py \
+            --manifest dist/manifest.json \
+            --url "${{ github.server_url }}/${{ github.repository }}/releases/latest/download/manifest.json")"
+          echo "publish=${publish}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified release bundle
+        if: github.event_name != 'pull_request' && steps.delta.outputs.publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: drb-release-dist
+          path: |
+            dist/*.drb
+            dist/rules.tar.gz
+            dist/sha256sums.txt
+            dist/manifest.json
+          retention-days: 1
+
+  release:
+    name: Publish GitHub Release
+    needs: verify
+    if: github.event_name != 'pull_request' && needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download verified release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: drb-release-dist
+          path: dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: release-${{ needs.verify.outputs.date }}-${{ github.run_number }}
+          name: "DRB Rules Release ${{ needs.verify.outputs.date }}"
+          body: |
+            Automated DRB rule sets build (Geo / AdBlock / Service) compiled with `daer-drb`.
+
+            - Verified with unit tests, canary probes, volume-drop guard, and bit-for-bit round-trip check.
+            - `rules.tar.gz` contains the exact CRS v3 source each `.drb` was compiled from.
+            - `sha256sums.txt` and `manifest.json` record file checksums, `content_sha256`, and upstream source hashes.
+          files: |
+            dist/*.drb
+            dist/rules.tar.gz
+            dist/sha256sums.txt
+            dist/manifest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

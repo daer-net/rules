@@ -1,0 +1,23 @@
+# Tier 2: DNS/network-layer AdBlock & allowlist rule sets (ADR-0001).
+#
+# Place `adblock-allow` BEFORE `adblock` in daer [routing] so upstream `@@`
+# exception rules override broader block rules.
+
+[sets.adblock]
+kind = "domain"
+sources = [
+    { source = "hagezi-multi", mode = "block" },
+    { source = "anti-ad", mode = "block" },
+]
+must_match = ["pagead2.googlesyndication.com", "ad.doubleclick.net"]
+must_not_match = ["github.com", "apple.com", "www.baidu.com", "api.openai.com"]
+
+[sets.adblock-allow]
+kind = "domain"
+sources = [
+    { source = "hagezi-multi", mode = "allow" },
+    { source = "anti-ad", mode = "allow" },
+    { file = "rules/adblock/allow.rules" },
+]
+must_match = ["github.com", "apple.com"]
+must_not_match = ["pagead2.googlesyndication.com"]

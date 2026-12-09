@@ -1,0 +1,45 @@
+# Tier 1: Geographic & private/reserved rule sets (ADR-0001).
+#
+# Strict kind separation: IP sets end in -ip, domain sets end in -site.
+
+[sets.geo-private-ip]
+kind = "ip"
+sources = [
+    { file = "rules/geo/private-ip.rules" },
+]
+must_match = ["127.0.0.1", "10.0.0.1", "192.168.1.1", "100.64.0.1", "fc00::1"]
+must_not_match = ["8.8.8.8", "223.5.5.5"]
+
+[sets.geo-private-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "private" },
+]
+must_match = ["localhost", "router.lan"]
+must_not_match = ["www.google.com", "www.baidu.com"]
+
+[sets.geo-cn-ip]
+kind = "ip"
+sources = [
+    { source = "cn-ip4" },
+    { source = "cn-ip6" },
+]
+must_match = ["223.5.5.5", "114.114.114.114"]
+must_not_match = ["8.8.8.8", "1.1.1.1", "10.0.0.1"]
+
+[sets.geo-cn-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "cn" },
+    { source = "dnsmasq-cn" },
+]
+must_match = ["www.baidu.com", "qq.com", "taobao.com"]
+must_not_match = ["www.google.com", "github.com"]
+
+[sets.geo-noncn-site]
+kind = "domain"
+sources = [
+    { source = "v2fly", select = "geolocation-!cn" },
+]
+must_match = ["www.google.com", "github.com"]
+must_not_match = ["www.baidu.com"]

@@ -2,22 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Writes dist/manifest.json from the artifacts `daer-drb` just produced.
 
-The manifest records two hashes per artifact:
-
-  sha256          the file bytes, as `sha256sum` reports them
-  content_sha256  the DRB payload checksum, which `daer-drb inspect` prints
-
-It also records the SHA-256 of every upstream `.dat` source used by the build, plus
-the pipeline/compiler provenance when GitHub Actions provides it.
-
-They answer different questions. DRB v2 is deterministic, so `sha256` is stable for the
-same rule inputs; `content_sha256` changes only when the rule set itself changes.
-Comparing `content_sha256` is how a consumer decides whether an update is real, so a
-daily rebuild of unchanged upstream data is not a new artifact.
-
-Format knowledge stays upstream: the payload checksum is what `daer-drb inspect`
-reports, not a byte offset this script knows about. If `inspect` stops answering that
-field, this fails loudly rather than inventing a substitute.
+Records per-artifact hashes (`sha256` and `content_sha256` from `daer-drb inspect`),
+counts, and upstream source provenance from `.cache/raw/sources.json`.
 """
 
 from __future__ import annotations
@@ -32,7 +18,6 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-# "  name:             cn" -> ("name", "cn")
 FIELD = re.compile(r"^  ([a-z0-9 ]+?):\s+(.*)$")
 
 INT_FIELDS = {
@@ -83,11 +68,10 @@ def file_sha256(path: Path) -> str:
 
 
 def load_previous(path: Path) -> dict[str, str]:
-    """Maps artifact name to its content hash in the manifest being replaced."""
     if not path.is_file():
         return {}
     try:
-        previous = json.loads(path.read_text())
+        previous = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
     return {
@@ -102,11 +86,10 @@ def main() -> int:
     parser.add_argument("--dist", required=True, type=Path, help="artifacts directory")
     parser.add_argument("--compiler", required=True, type=Path, help="daer-drb binary")
     parser.add_argument(
-        "--source",
-        action="append",
-        default=[],
-        metavar="LABEL=PATH",
-        help="upstream input to record (repeatable; e.g. geosite.dat=.cache/geosite.dat)",
+        "--sources-json",
+        type=Path,
+        default=None,
+        help="path to .cache/raw/sources.json produced by Stage 1 fetch.py",
     )
     args = parser.parse_args()
 
@@ -141,23 +124,13 @@ def main() -> int:
         check=False,
     ).stdout.strip()
 
-    sources = []
-    for spec in args.source:
-        label, separator, raw_path = spec.partition("=")
-        if not separator or not label or not raw_path:
-            raise SystemExit(f"error: --source must be LABEL=PATH, got {spec!r}")
-        path = Path(raw_path)
-        if not path.is_file():
-            raise SystemExit(f"error: source file not found: {path}")
-        sources.append(
-            {
-                "name": label,
-                "file": path.name,
-                "sha256": file_sha256(path),
-                "size": path.stat().st_size,
-            }
-        )
-    sources.sort(key=lambda source: source["name"])
+    sources: list[dict[str, object]] = []
+    if args.sources_json is not None:
+        if not args.sources_json.is_file():
+            raise SystemExit(f"error: sources metadata not found: {args.sources_json}")
+        raw_sources = json.loads(args.sources_json.read_text(encoding="utf-8"))
+        if isinstance(raw_sources, list):
+            sources = sorted(raw_sources, key=lambda item: str(item.get("name", "")))
 
     pipeline = {
         key: value
@@ -179,17 +152,12 @@ def main() -> int:
     }
     if pipeline:
         manifest["pipeline"] = pipeline
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     print(f"Wrote {manifest_path} ({len(entries)} artifacts).")
     if previous:
         unchanged = len(entries) - len(changed)
-        print(f"Content changed since the previous manifest: {len(changed)}")
-        print(f"Content unchanged: {unchanged}")
-        for name in changed[:10]:
-            print(f"  changed: {name}")
-        if len(changed) > 10:
-            print(f"  ... and {len(changed) - 10} more")
+        print(f"Content changed since previous manifest: {len(changed)} (unchanged: {unchanged})")
     return 0
 
 
