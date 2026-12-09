@@ -68,7 +68,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build upstream daer-drb
-        run: cargo build --release --locked --manifest-path daer/Cargo.toml --bin daer-drb
+        run: cargo build --release --locked --manifest-path daer/Cargo.toml -p daer-drb --bin daer-drb
 
       - name: Run 3-stage pipeline with canary & volume-drop guards
         env:

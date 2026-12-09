@@ -99,7 +99,7 @@ Three-stage pipeline (`fetch` → `normalize` → `pack`). Only Stage 3 (`pack`)
 
 ```bash
 # 1. Build upstream compiler (once)
-cargo build --release --manifest-path ../daer/Cargo.toml --bin daer-drb
+cargo build --release --manifest-path ../daer/Cargo.toml -p daer-drb --bin daer-drb
 
 # 2. Run full 3-stage pipeline into dist/
 ./scripts/build.sh

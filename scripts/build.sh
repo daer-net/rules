@@ -107,7 +107,7 @@ resolve_compiler() {
 error: daer-drb not found.
 
   Build it from the sibling daer checkout:
-    cargo build --release --manifest-path ${DAER_DIR}/Cargo.toml --bin daer-drb
+    cargo build --release --manifest-path ${DAER_DIR}/Cargo.toml -p daer-drb --bin daer-drb
   or pass DAER_DRB=/path/to/daer-drb.
 EOF
     exit 1
